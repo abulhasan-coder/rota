@@ -97,7 +97,7 @@ function spAsk(x){mkbox('تحويل الكلام لنص لعون');var row=el('d
 var a=el('button','ok','تكلم');a.type='button';a.id='spTalk';a.onclick=function(){if(sx!==x||x.stop)return;spUi(true);spRun()};row.appendChild(a);
 var c=el('button','no','إلغاء');c.type='button';c.id='spNo';c.onclick=function(){end('cancel')};row.appendChild(c)}
 function spRun(){
-var r,x=sx;try{r=new SR()}catch(e){return end('speech')}
+var r,x=sx;try{r=new SR()}catch(e){return end('nosp')} /* الجهاز ما يدعم أصلاً: رمز 'nosp' (البرنامج يحول دايم للتسجيل) */
 r.lang='ar-KW';r.interimResults=true;r.continuous=!/Android/i.test(navigator.userAgent);
 var local=x.local&&('processLocally' in r);if(local)r.processLocally=true; /* داخل الجهاز بس بعد ما available قالت إن العربي موجود */
 x.r=r;x.cur='';
@@ -108,7 +108,8 @@ function back(){if(dead||sx!==x||x.r!==r)return;dead=true;clearTimeout(wd);x.loc
 r.onresult=function(e){if(sx!==x||x.r!==r)return;seen=true;var f='',i='',k,a,t;for(k=0;k<e.results.length;k++){a=e.results[k];t=a&&a[0]&&typeof a[0].transcript==='string'?a[0].transcript:'';if(a&&a.isFinal)f+=' '+t;else i+=' '+t}var all=join(f,i);if(all){x.cur=all;x.got=true}send({kabd:1,op:'mic',t:'text',text:join(x.base,x.cur),fin:false})};
 r.onerror=function(e){if(sx!==x||x.r!==r)return;var c=e&&e.error;seen=true;clearTimeout(wd);if(c==='aborted')return;if(local&&(c!=='no-speech'||!x.got))return back();if(c==='no-speech')return;
 if(c==='not-allowed'&&!x.ask){x.ask=1;dead=true;spDrop(r);return spAsk(x)}
-if(c==='not-allowed'||c==='audio-capture')return end('denied');end(c==='network'?'net':c==='service-not-allowed'?'denied':'speech')};
+/* S3.6.91: 'denied' (not-allowed / service-not-allowed) و 'nosp' (language-not-supported) = عدم دعم، البرنامج يحول دايم للتسجيل. الباقي مؤقت ('net' / 'speech') ويتجرب من جديد بالضغطة الجاية */
+if(c==='not-allowed'||c==='service-not-allowed')return end('denied');end(c==='network'?'net':c==='language-not-supported'?'nosp':'speech')};
 r.onend=function(){if(sx!==x||x.r!==r)return;seen=true;clearTimeout(wd);x.base=join(x.base,x.cur);x.cur='';if(x.stop||Date.now()-x.t0>=MAX_SEC*1000||++x.n>60)return spDone();if(local&&!x.got)x.local=false;spRun()};
 try{r.start()}catch(e){if(local){x.local=false;return spRun()}return end('speech')}
 /* حارس الوقت: ولا onstart ولا onerror ولا onend بعد start ← فشل (المحلية ترجع للعادية، والعادية ترجع للتسجيل) */
