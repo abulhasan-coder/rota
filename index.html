@@ -66,6 +66,7 @@ else if(d.op==='mic'&&d.t==='start')M.start(s,ev.origin);
 else if(d.op==='mic'&&d.t==='listen')M.listen(s,ev.origin);
 else if(d.op==='mic'&&d.t==='stop')M.stop(s);
 else if(d.op==='mic'&&d.t==='cancel')M.cancel(s);
+else if(d.op==='push'&&!SCR)PU.on(d,s,ev.origin);
 });
 /* مايك عون (قرار مايك عون بالتطبيق المثبت، ب-١..ب-٧): الصفحة تسجل بدال البرنامج (الإطار ما عنده إذن المايك).
  * طلب المايك (الصوت بس) بمكان واحد (rec0). التسجيل يبدأ بس بعد "ابدأ" من البرنامج + ضغطة حقيقية (userActivation)، وإلا زر "سجّل".
@@ -161,6 +162,48 @@ var act=false;try{act=!!(navigator.userActivation&&navigator.userActivation.isAc
 if(act)rec0();else ui(false)},
 cancel:function(s){if(req&&req.s===s)end('')},
 reset:function(){if(req||st)end('')}};
+})();
+/* الإشعارات (شع-٥، شع-١٢): الاشتراك ينسوى هني (صفحة التثبيت عندها عامل الخدمة)، ويرجع للنافذة اللي طلبت بس وبمصدرها (موب *)، بعد نفس فحص المصدر فوق.
+ * 'state' ← مدعوم؟ والإذن، ومشترك؟. 'sub' (مع المفتاح العام VAPID من البرنامج، ٦٥ بايت) ← بعد ضغطة حقيقية أو زر "سمّح" هني: الإذن ثم الاشتراك ← { e, p, a } بس.
+ * ولا تخزين ولا اتصال هني، وولا إشعارات بوضع الشاشة (?p=s). الاشتراك بالجهاز يظل لين المتصفح يشيله (الخروج يشيله من السيرفر). */
+var PU=(function(){
+var can=!!(window.Notification&&navigator.serviceWorker&&window.PushManager),box=null,busy=false;
+function alive(w){try{return !!w&&w.top===window&&w!==window}catch(e){return false}}
+function back(s,o,m){if(!alive(s))return;try{s.postMessage(m,o)}catch(e){}}
+function b64(u){var s='',a=new Uint8Array(u);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function key(k){if(typeof k!=='string'||!/^[A-Za-z0-9_-]{86,88}$/.test(k))return null;try{var b=atob(k.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((k.length+3)%4)),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u.length===65&&u[0]===4?u:null}catch(e){return null}}
+function hide(){if(box){box.hidden=true;box.textContent=''}}
+function state(s,o,id){if(!can)return back(s,o,{kabd:1,op:'push',t:'state',id:id,can:false});
+navigator.serviceWorker.ready.then(function(r){return r.pushManager.getSubscription()}).then(function(x){back(s,o,{kabd:1,op:'push',t:'state',id:id,can:true,perm:Notification.permission,sub:!!x})},function(){back(s,o,{kabd:1,op:'push',t:'state',id:id,can:true,perm:Notification.permission,sub:false})})}
+function sub(s,o,id,k){
+busy=true;hide();
+function fin(m){busy=false;hide();back(s,o,m)}
+Notification.requestPermission().then(function(p){
+if(p!=='granted')return fin({kabd:1,op:'push',t:'sub',id:id,err:'denied'});
+return navigator.serviceWorker.ready.then(function(r){return r.pushManager.getSubscription().then(function(x){
+var old=x&&x.options&&x.options.applicationServerKey?b64(x.options.applicationServerKey):'';
+if(x&&old===b64(k))return x;
+return (x?x.unsubscribe():Promise.resolve()).then(function(){return r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k})})})}).then(function(x){
+var j=x&&x.toJSON?x.toJSON():null,kk=j&&j.keys||{};
+if(!j||typeof j.endpoint!=='string'||typeof kk.p256dh!=='string'||typeof kk.auth!=='string')return fin({kabd:1,op:'push',t:'sub',id:id,err:'fail'});
+fin({kabd:1,op:'push',t:'sub',id:id,e:j.endpoint,p:kk.p256dh,a:kk.auth})})
+}).catch(function(){fin({kabd:1,op:'push',t:'sub',id:id,err:'fail'})})}
+function ask(s,o,id,k){
+if(!box){box=document.createElement('div');box.className='mic';box.setAttribute('role','dialog');document.body.appendChild(box)}
+box.setAttribute('aria-label','الإشعارات');box.textContent='';box.hidden=false;
+var t=document.createElement('div');t.className='mt';t.textContent='البرنامج يبي يرسل لك إشعارات';box.appendChild(t);
+var row=document.createElement('div');row.className='mr';box.appendChild(row);
+var a=document.createElement('button');a.className='ok';a.type='button';a.id='puGo';a.textContent='سمّح';a.onclick=function(){sub(s,o,id,k)};row.appendChild(a);
+var c=document.createElement('button');c.className='no';c.type='button';c.id='puNo';c.textContent='إلغاء';c.onclick=function(){hide();back(s,o,{kabd:1,op:'push',t:'sub',id:id,err:'cancel'})};row.appendChild(c)}
+return{on:function(d,s,o){
+var id=typeof d.id==='string'&&/^[A-Za-z0-9]{8,40}$/.test(d.id)?d.id:'';if(!id||!alive(s))return;
+if(d.t==='state')return state(s,o,id);
+if(d.t!=='sub')return;
+if(!can)return back(s,o,{kabd:1,op:'push',t:'sub',id:id,err:'nosup'});
+var k=key(d.k);if(!k)return back(s,o,{kabd:1,op:'push',t:'sub',id:id,err:'key'});
+if(busy)return back(s,o,{kabd:1,op:'push',t:'sub',id:id,err:'busy'});
+var act=false;try{act=!!(navigator.userActivation&&navigator.userActivation.isActive)}catch(e){}
+if(act)sub(s,o,id,k);else ask(s,o,id,k)}};
 })();
 document.addEventListener('DOMContentLoaded',function(){document.getElementById('app').addEventListener('load',M.reset)}); /* الإطار انعاد تحميله: المايك يتسكر */
 })();
